@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.10';
+  const APP_VER = '1.11';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -520,7 +520,7 @@
       (ids.map((id) => { const l = byFile[id]; return '<div class="item"' + (l ? ' data-lec="' + l.row + '"' : '') + '><div class="t">' + esc(l ? l.title : '(ملف أرشيف) ' + id.slice(0, 8)) + '</div>' + g[id].slice(0, 3).map((x) => '<div class="sm"><span class="mut">' + (x.i + 1) + ':</span> ' + hlWords(x.line, ws) + '</div>').join('') + '</div>'; }).join('') || (n ? '<div class="mut sm">لا نتائج.</div>' : ''));
   }
   const HLC = { 'ا': '[اأإآٱ]', 'ه': '[هة]', 'ي': '[يىئی]', 'و': '[وؤ]', 'ك': '[كک]', 'ج': '[جچ]' };
-  function hlWords(s, ws) { let t = esc(s); ws.forEach((w) => { if (w.length < 2) return; try { t = t.replace(new RegExp('(' + w.split('').map((c) => (HLC[c] || c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) + '[\\u064B-\\u065F\\u0640]*').join('') + ')', 'g'), '<span class="hl">$1</span>'); } catch (e) {} }); return t; }
+  function hlWords(s, ws) { let t = esc(String(s || '').replace(/\s*\t\s*/g, ' ┃ '));   /* ┃ بين خلايا الجدول في نتائج البحث */ ws.forEach((w) => { if (w.length < 2) return; try { t = t.replace(new RegExp('(' + w.split('').map((c) => (HLC[c] || c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) + '[\\u064B-\\u065F\\u0640]*').join('') + ')', 'g'), '<span class="hl">$1</span>'); } catch (e) {} }); return t; }
 
   // ---------------- 📊 التقارير (من بيانات الجهاز) ----------------
   let REP_TXT = '';
@@ -748,10 +748,19 @@
     if (!l.fileId) { tb.textContent = 'لا ملف مرتبط بهذه الفقرة.'; return el; }
     const parts = (await txtOf(l.fileId)).sort((a, b) => String(a.part).localeCompare(String(b.part), 'en', { numeric: true }));
     if (!parts.length) { tb.innerHTML = 'النص غير محفوظ على الجهاز بعد (يُنزَّل مع المزامنة إن كان مفهرساً في البرنامج).'; return el; }
-    tb.className = 'txt'; tb.innerHTML = parts.map((p) => esc(p.text)).join('\n'); rdApply(tb);
+    tb.className = 'txt'; tb.innerHTML = parts.map((p) => txtHtml(p.text)).join('\n'); rdApply(tb);
     const hint = document.createElement('div'); hint.className = 'mut xs'; hint.textContent = 'النص من «فهرس المتن» (بلا تشكيل). للنسخة الأصلية افتح الملف.'; tb.parentNode.insertBefore(hint, tb);
     if (opt && opt.y) el.scrollTop = opt.y;
     return el;
+  }
+  // ▦ سطر فيه Tab = صف جدول (الأبيات والخلايا المتجاورة) ← كل خلية في إطارها، فلا تتداخل اليمنى واليسرى
+  function txtHtml(t) {
+    return String(t || '').split('\n').map((ln) => {
+      if (ln.indexOf('\t') < 0) return esc(ln);
+      const cs = ln.split('\t').map((c) => c.trim()).filter((c, i, a) => c || (i > 0 && i < a.length - 1));
+      if (cs.length < 2) return esc(cs.join(''));
+      return '<span class="trow" style="grid-template-columns:repeat(' + cs.length + ',minmax(0,1fr))">' + cs.map((c) => '<span class="tc">' + (esc(c) || '&nbsp;') + '</span>').join('') + '</span>';
+    }).reduce((o, h, i, A) => o + h + (i < A.length - 1 && h.indexOf('<span class="trow"') !== 0 ? '\n' : ''), '');   // بعد صف الجدول لا سطر فارغ
   }
   // 📖 القارئ: حجم الخط والخلفية (محفوظان) وآخر ما فتحت (آخر 10 بموضع القراءة)
   function rdGet() { try { return JSON.parse(localStorage.getItem('offReader') || '{}') || {}; } catch (e) { return {}; } }
