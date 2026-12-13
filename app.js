@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.12';
+  const APP_VER = '1.13';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -177,7 +177,7 @@
       SYNC = { busy: false, msg: '', pct: 100, err: '' };
       toast('✅ تمت المزامنة' + (pushed ? ' — رُفع ' + pushed + ' إدخال' : ''));
     } catch (e) {
-      SYNC = { busy: false, msg: '', pct: 0, err: (e.auth ? '🔐 ' : '⚠️ ') + (e.name === 'AbortError' ? 'انتهت المهلة — أعد المحاولة.' : e.fetch ? 'البرنامج لم يردّ (Failed to fetch). جرّب الرابط من «⚙️ الإعدادات»، أو تأكد أن النشر لـ«أي شخص» وأن الكود محدَّث.' : (e.message || e)) };
+      SYNC = { busy: false, msg: '', pct: 0, err: (e.auth ? '🔐 ' : '⚠️ ') + (e.name === 'AbortError' ? 'انتهت المهلة — أعد المحاولة.' : e.fetch ? 'البرنامج لم يردّ (Failed to fetch). الأكثر: Google يطلب الموافقة الدورية — افتح البرنامج الأساسي بحسابك ووافق، ثم أعد المزامنة. وإلا جرّب الرابط من «⚙️ الإعدادات».' : (e.message || e)) };
       if (e.auth) { CFG.tok = ''; await kvSet('cfg', CFG); }
     }
     syncUi(); render();
@@ -221,6 +221,7 @@
   const fetchHelp = () => { const t = (CFG.exec || '').replace(/\?.*$/, '') + '?api=ping';
     return '<b>البرنامج لم يردّ على التطبيق.</b> افتح هذا الرابط في نفس المتصفح لتعرف السبب: <a href="' + esc(t) + '" target="_blank" dir="ltr" style="word-break:break-all">' + esc(t) + '</a>' +
       '<ul style="margin:6px 0 0;padding-inline-start:18px"><li>صفحة دخول Google أو «ليس لديك إذن» ← النشر ليس لـ«أي شخص»: Apps Script ← نشر ← إدارة عمليات النشر ← ✏️ ← «مَن لديه إذن الوصول: <b>أي شخص</b>» ← نشر.</li>' +
+      '<li>صفحة «مراجعة الأذونات» أو «Authorization required» — أو لا يفتح شيء ← Google يطلب الموافقة الدورية: افتح <b>البرنامج الأساسي</b> بحسابك ووافق على الأذونات، ثم ارجع هنا.</li>' +
       '<li>صفحة البرنامج نفسه، أو «Script function not found» ← الكود لم يُحدَّث بعد: حدّثه بملف zip الأخير.</li>' +
       '<li>سطر يبدأ بـ {"ok":true ← الرابط سليم؛ أعد المحاولة هنا.</li></ul>'; };
   function setupScreen(err, html) {
