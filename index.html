@@ -77,6 +77,7 @@
   .sheet { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow: auto; }
   .sheet .top { background: var(--card); color: var(--ink); border-bottom: 1px solid var(--line); }
   .sheet .top .chip { background: var(--pri2); color: var(--pri); }
+  .chip:disabled { opacity: 1; cursor: default; }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 14px; }
   .kv .k { color: var(--mut); }
   .ln { display: flex; gap: 6px; } .ln .n { color: var(--mut); font-size: 12px; min-width: 2.2em; text-align: end; }

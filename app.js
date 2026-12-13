@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.11';
+  const APP_VER = '1.12';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -128,14 +128,14 @@
 
   // ---------------- 🔄 المزامنة ----------------
   let SYNC = { busy: false, msg: '', pct: 0, err: '' };
-  const syncUi = () => { const c = $('#syncChip'); if (c) c.innerHTML = chipHtml(); const b = $('#syncBox'); if (b) b.innerHTML = syncBoxHtml(); };
+  const syncUi = () => { const c = $('#syncChip'); if (c) { c.innerHTML = chipHtml(); c.disabled = !!SYNC.busy; c.title = SYNC.busy ? 'المزامنة تعمل الآن' : 'اضغط للمزامنة الآن'; } const b = $('#syncBox'); if (b) b.innerHTML = syncBoxHtml(); };
   const chipHtml = () => { const n = OPS.filter((o) => o.st !== 'done').length; return (SYNC.busy ? '⏳ ' + esc(SYNC.msg || 'مزامنة') : online() ? '🟢 ' + esc(ago(CFG.lastSync)) : '📴 بلا إنترنت') + (n ? ' <span class="badge">' + n + '</span>' : ''); };
-  const syncBoxHtml = () => SYNC.busy ? '<div class="sm">' + esc(SYNC.msg) + '</div><div class="bar"><i style="width:' + SYNC.pct + '%"></i></div>' : (SYNC.err ? '<div class="alert e">' + esc(SYNC.err) + '</div>' : '');
+  const syncBoxHtml = () => SYNC.busy ? '<div class="sm">' + esc(SYNC.msg) + ' — يعمل وحده، لا تحتاج أن تضغط شيئاً</div><div class="bar"><i style="width:' + SYNC.pct + '%"></i></div>' : (SYNC.err ? '<div class="alert e">' + esc(SYNC.err) + '</div>' : '');
 
   async function pushOps() {
     const pend = OPS.filter((o) => o.st === 'pending' || o.st === 'error');
     if (!pend.length) return 0;
-    SYNC.msg = 'رفع ' + pend.length + ' إدخال…'; syncUi();
+    SYNC.msg = 'جارٍ رفع ' + pend.length + ' إدخال…'; syncUi();
     const r = await api({ api: 'push', ops: pend.map((o) => ({ id: o.id, fn: o.fn, args: o.args, guard: o.guard, lec: o.lec, label: o.label })) });
     if (!r.ok) throw new Error(r.error || 'تعذّر الرفع');
     let n = 0;
@@ -152,10 +152,10 @@
     opts = opts || {};
     if (SYNC.busy) return;
     if (!online()) { SYNC.err = '📴 لا إنترنت الآن — ستتم المزامنة حين يعود.'; syncUi(); return; }
-    SYNC = { busy: true, msg: 'اتصال…', pct: 3, err: '' }; syncUi();
+    SYNC = { busy: true, msg: 'جارٍ الاتصال…', pct: 3, err: '' }; syncUi();
     try {
       const pushed = await pushOps();
-      SYNC.msg = 'تنزيل البيانات…'; SYNC.pct = 15; syncUi();
+      SYNC.msg = 'جارٍ تنزيل البيانات…'; SYNC.pct = 15; syncUi();
       const s = await api({ api: 'snap' });
       if (!s.ok) throw new Error(s.error || 'تعذّر التنزيل');
       SNAP = s; await kvSet('snap', s);
@@ -169,7 +169,7 @@
           if (!r.ok) throw new Error(r.error || 'تعذّر تنزيل النصوص');
           if (first && r.keys) { const live = new Set(r.keys); const have = await txtKeys(); const gone = have.filter((k) => !live.has(k)); if (gone.length) await txtDel(gone); first = false; }
           total = r.total || 0; if (r.rows.length) await txtPutMany(r.rows); got += r.rows.length; cur = r.cur; done = r.done || !r.rows.length;
-          SYNC.msg = 'النصوص ' + got + ' / ' + total; SYNC.pct = 20 + Math.round(75 * got / Math.max(total, 1)); syncUi();
+          SYNC.msg = 'جارٍ تنزيل النصوص ' + got + ' / ' + total; SYNC.pct = 20 + Math.round(75 * got / Math.max(total, 1)); syncUi();
         }
         CFG.txtSince = t0; CFG.txtFull = true;
       }
@@ -911,7 +911,7 @@
     const hsb = t.closest('[data-hshare]'); if (hsb) { e.stopPropagation(); const nm = hsb.getAttribute('data-hshare'), r = husShareText(nm, hsb.getAttribute('data-hiso'), hsb.getAttribute('data-htime'), MAJ.find((x) => String(x.id) === hsb.getAttribute('data-hmid'))); openText('📤 ' + nm, r.text, !r.found ? 'ليس في دليل الحسينيات — أضف عنوانه وموقعه من البرنامج.' : r.miss.length ? '⚠️ لا ' + r.miss.join(' ولا ') + ' لهذا المكان في الدليل — أضفها من البرنامج لتُرسَل كل مرة.' : 'عدّل النص إن شئت، ثم 💬 واتساب أو 📋 انسخ.'); return; }
     const tab = t.closest('[data-tab]'); if (tab) { go(tab.getAttribute('data-tab')); return; }
     const g = t.closest('[data-go]'); if (g) { e.preventDefault(); go(g.getAttribute('data-go')); return; }
-    if (t.closest('#syncChip')) { sync(); return; }
+    if (t.closest('#syncChip')) { if (!SYNC.busy) sync(); return; }
     const sy = t.closest('[data-sync]'); if (sy) { if (sy.getAttribute('data-sync') === 'full') { CFG.txtFull = false; } sync(); return; }
     if (t.closest('.sheet')) return;   // داخل صفحة تفاصيل: تُعالج هناك
     const mm = t.closest('[data-mmode]'); if (mm) { go('maj', { mode: mm.getAttribute('data-mmode') }); return; }
