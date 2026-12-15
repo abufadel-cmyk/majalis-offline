@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.13';
+  const APP_VER = '1.14';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -879,6 +879,9 @@
       ['lecture'].concat(EXTRAS.map((e) => e.key)).forEach((k) => {
         rec[k] = $$('[data-fi="' + k + '"]', el).map((i) => i.value.trim()).filter(Boolean).filter((v1, j, a) => a.indexOf(v1) === j).join('\n');
         const n1 = ($('[data-fn="' + k + '"]', el) || {}).value; if (n1 && n1.trim() && rec[k]) rec.pnotes[k] = n1.trim();
+        // 📝 ملاحظات الفقرات الإضافية («النوع|العنوان» — تُكتب في البرنامج الأساسي) تبقى ما دامت فقرتها موجودة
+        const its = rec[k].split('\n').map((t) => t.replace(/\s+/g, ' ').trim());
+        Object.keys(PN).forEach((q) => { const ix = q.indexOf('|'); if (ix > 0 && q.slice(0, ix) === k && its.indexOf(q.slice(ix + 1)) > 0 && PN[q]) rec.pnotes[q] = PN[q]; });
       });
       if (priv) { Object.assign(rec, { mtype: g('#fType'), family: famNames(g('#fFam')).join('، '), famnote: g('#fFamNote'), deceased: g('#fDec'), ophone: g('#fPhone') }); if (!rec.family) return toast('🕯️ اكتب اسم العائلة'); if (!rec.mtype) return toast('🕯️ اختر نوع المجلس'); }
       if (!rec.husseiniya) return toast('اكتب المكان');
