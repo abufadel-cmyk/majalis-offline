@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.15';
+  const APP_VER = '1.16';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -259,16 +259,24 @@
   const ROT_K = 'mj_rot';
   function rotMode() { try { return localStorage.getItem(ROT_K) === 'landscape' ? 'landscape' : 'portrait'; } catch (e) { return 'portrait'; } }
   function rotIcon() { return rotMode() === 'landscape' ? '📱↔' : '📱↕'; }
+  const ROT_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const ROT_IOS_MSG = 'iPhone لا يسمح لأي تطبيق ويب بقفل اتجاه الشاشة — استعمل «قفل التدوير» 🔒 من مركز التحكم (اسحب من أعلى اليمين)';
   function rotApply(m, tell) {
     const o = screen.orientation;
-    if (!o || !o.lock) { if (tell) toast('جهازك لا يسمح للتطبيق بقفل التدوير (مثل iPhone): استعمل «قفل التدوير» من إعدادات الجهاز السريعة'); return Promise.resolve(false); }
-    return o.lock(m).then(() => true, () => { if (tell) toast('لم يقبل الجهاز القفل الآن — افتح التطبيق من أيقونته على الشاشة الرئيسية ثم جرّب'); return false; });
+    if (ROT_IOS || !o || !o.lock) { if (tell) toast(ROT_IOS_MSG, 6000); return Promise.resolve(false); }
+    const fail = (e) => { const n = (e && e.name) || ''; if (tell) toast(n === 'NotSupportedError' ? 'متصفح جهازك لا يدعم قفل الاتجاه — استعمل «قفل التدوير» من إعدادات الجهاز السريعة' : 'لم يقبل الجهاز القفل (' + (n || 'خطأ') + ') — افتح التطبيق من أيقونته على الشاشة الرئيسية ثم جرّب', 6000); return false; };
+    return o.lock(m).then(() => true, (e) => {
+      // أندرويد: القفل يحتاج ملء الشاشة إن لم يكن التطبيق مثبّتاً — نطلبه مع ضغطة الزر ثم نعيد المحاولة
+      const d = document.documentElement;
+      if (!tell || document.fullscreenElement || !d.requestFullscreen || (e && e.name === 'NotSupportedError')) return fail(e);
+      return d.requestFullscreen({ navigationUI: 'hide' }).then(() => o.lock(m)).then(() => true, fail);
+    });
   }
   function rotToggle() {
     const m = rotMode() === 'landscape' ? 'portrait' : 'landscape';
     rotApply(m, true).then((ok) => { if (!ok) return; try { localStorage.setItem(ROT_K, m); } catch (e) {} const c = $('#rotChip'); if (c) c.innerHTML = rotIcon(); toast(m === 'landscape' ? '↔ أفقي — اضغط مرة أخرى للعمودي' : '↕ عمودي'); });
   }
-  function toast(t) { let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.style.cssText = 'position:fixed;bottom:80px;inset-inline:16px;z-index:60;background:#222;color:#fff;border-radius:12px;padding:10px 14px;text-align:center;font-size:14px;opacity:.95'; document.body.appendChild(el); } el.textContent = t; el.style.display = 'block'; clearTimeout(TOASTT); TOASTT = setTimeout(() => { el.style.display = 'none'; }, 2800); }
+  function toast(t, ms) { let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.style.cssText = 'position:fixed;bottom:80px;inset-inline:16px;z-index:60;background:#222;color:#fff;border-radius:12px;padding:10px 14px;text-align:center;font-size:14px;opacity:.95'; document.body.appendChild(el); } el.textContent = t; el.style.display = 'block'; clearTimeout(TOASTT); TOASTT = setTimeout(() => { el.style.display = 'none'; }, ms || 2800); }
   function shell(title, inner) {
     return '<div class="top"><h1>' + title + '</h1><button class="chip" id="rotChip" title="تدوير الشاشة (لا تدور وحدها)">' + rotIcon() + '</button><button class="chip" id="syncChip" title="مزامنة">' + chipHtml() + '</button></div>' +
       '<div class="wrap"><div id="syncBox">' + syncBoxHtml() + '</div>' + inner + '</div>' +
