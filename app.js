@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.14';
+  const APP_VER = '1.15';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -255,9 +255,22 @@
   // ---------------- 🖥️ الواجهة ----------------
   let VIEW = 'home', SUB = {}, TOASTT = null;
   const TABS = [['home', '🏠', 'الرئيسية'], ['search', '🔎', 'بحث'], ['maj', '📅', 'المجالس'], ['lec', '📚', 'الفقرات'], ['more', '☰', 'المزيد']];
+  // 🔄 الشاشة لا تدور وحدها: عمودي ثابت، والأفقي بزر (ويُحفظ اختيارك)
+  const ROT_K = 'mj_rot';
+  function rotMode() { try { return localStorage.getItem(ROT_K) === 'landscape' ? 'landscape' : 'portrait'; } catch (e) { return 'portrait'; } }
+  function rotIcon() { return rotMode() === 'landscape' ? '📱↔' : '📱↕'; }
+  function rotApply(m, tell) {
+    const o = screen.orientation;
+    if (!o || !o.lock) { if (tell) toast('جهازك لا يسمح للتطبيق بقفل التدوير (مثل iPhone): استعمل «قفل التدوير» من إعدادات الجهاز السريعة'); return Promise.resolve(false); }
+    return o.lock(m).then(() => true, () => { if (tell) toast('لم يقبل الجهاز القفل الآن — افتح التطبيق من أيقونته على الشاشة الرئيسية ثم جرّب'); return false; });
+  }
+  function rotToggle() {
+    const m = rotMode() === 'landscape' ? 'portrait' : 'landscape';
+    rotApply(m, true).then((ok) => { if (!ok) return; try { localStorage.setItem(ROT_K, m); } catch (e) {} const c = $('#rotChip'); if (c) c.innerHTML = rotIcon(); toast(m === 'landscape' ? '↔ أفقي — اضغط مرة أخرى للعمودي' : '↕ عمودي'); });
+  }
   function toast(t) { let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.style.cssText = 'position:fixed;bottom:80px;inset-inline:16px;z-index:60;background:#222;color:#fff;border-radius:12px;padding:10px 14px;text-align:center;font-size:14px;opacity:.95'; document.body.appendChild(el); } el.textContent = t; el.style.display = 'block'; clearTimeout(TOASTT); TOASTT = setTimeout(() => { el.style.display = 'none'; }, 2800); }
   function shell(title, inner) {
-    return '<div class="top"><h1>' + title + '</h1><button class="chip" id="syncChip" title="مزامنة">' + chipHtml() + '</button></div>' +
+    return '<div class="top"><h1>' + title + '</h1><button class="chip" id="rotChip" title="تدوير الشاشة (لا تدور وحدها)">' + rotIcon() + '</button><button class="chip" id="syncChip" title="مزامنة">' + chipHtml() + '</button></div>' +
       '<div class="wrap"><div id="syncBox">' + syncBoxHtml() + '</div>' + inner + '</div>' +
       '<nav class="nav">' + TABS.map((t) => '<button data-tab="' + t[0] + '" class="' + (VIEW === t[0] || (t[0] === 'more' && ['fam', 'hus', 'daily', 'occ', 'queue', 'set', 'rep'].includes(VIEW)) ? 'on' : '') + '"><span class="i">' + t[1] + '</span>' + t[2] + '</button>').join('') + '</nav>';
   }
@@ -862,6 +875,32 @@
       }).join('');
     };
     el.addEventListener('input', (e) => { if (e.target.matches('[data-fi],#fFam,#fHus')) warn(); });
+    // 🧬 اخترت فقرة لها فقرات من الأصل نفسه (العنوان الأصلي أو رابط المحاضرة) ← تظهر تحتها، و«➕ أضفها» يضعها في خانة نوعها
+    const MT = LS.meta || {}, kindOf = (t) => { const x = (LS.extras || []).find((y) => (y.lectures || []).indexOf(t) >= 0); return x ? x.key : 'lecture'; };
+    const KL = { lecture: '📚 المحاضرة' }; EXTRAS.forEach((e) => { KL[e.key] = e.icon + ' ' + e.label; });
+    const sibsOf = (t) => { const M = MT[t]; if (!M || (!M[9] && !M[10])) return []; return Object.keys(MT).filter((t2) => t2 !== t && ((M[9] && MT[t2][9] === M[9]) || (M[10] && MT[t2][10] === M[10]))); };
+    const inForm = () => $$('[data-fi]', el).map((i) => i.value.trim()).filter(Boolean);
+    const sibBox = (inp) => {
+      const row = inp.closest('.fxr'), t = inp.value.trim(); let bx = row.nextElementSibling;
+      // لا نعيد بناء الصندوق للفقرة نفسها (الضغط على «أضفها» يُفقد الحقلَ التركيز فيتكرر change ويضيع الضغط)
+      if (bx && bx.classList.contains('sibbox')) { if (bx.getAttribute('data-for') === t) return; bx.remove(); }
+      const S = sibsOf(t); if (!S.length) return;
+      const have = inForm();
+      bx = document.createElement('div'); bx.className = 'alert i sibbox'; bx.style.margin = '0 0 6px'; bx.setAttribute('data-for', t);
+      bx.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center"><b>🧬 لها ' + S.length + ' فقرة من الأصل نفسه:</b><button type="button" class="btn s o" data-sibx="1" title="إخفاء">✕</button></div>' +
+        S.slice(0, 12).map((t2) => '<div class="row" style="align-items:center;gap:6px;margin-top:4px;flex-wrap:nowrap">' + (have.indexOf(t2) >= 0 ? '<span class="mut xs" style="flex:none">✓ في المجلس</span>' : '<button type="button" class="btn s" data-sibadd="' + esc(t2) + '" style="flex:none">➕ أضفها</button>') + '<span class="xs" style="flex:1;min-width:0">' + esc(KL[kindOf(t2)] || '') + ': <b>' + esc(t2) + '</b></span></div>').join('') + (S.length > 12 ? '<div class="mut xs">… و' + (S.length - 12) + '</div>' : '');
+      row.insertAdjacentElement('afterend', bx);
+      try { bx.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+    };
+    el.addEventListener('change', (e) => { if (e.target.matches('[data-fi]')) sibBox(e.target); });
+    el.addEventListener('click', (e) => {
+      const sx = e.target.closest('[data-sibx]'); if (sx) { sx.closest('.sibbox').remove(); return; }
+      const sa = e.target.closest('[data-sibadd]'); if (!sa) return;
+      const t2 = sa.getAttribute('data-sibadd'), k2 = kindOf(t2), box = $('.fx[data-fk="' + k2 + '"]', el); if (!box) return;
+      let inp = $$('.fxr input[data-fi]', box).find((i) => !i.value.trim());
+      if (!inp) { const r1 = document.createElement('div'); r1.innerHTML = fxRow(k2, box.getAttribute('data-fl'), ''); const nr = r1.firstChild; box.insertBefore(nr, $('[data-fxadd]', box).parentNode); inp = nr.querySelector('input[data-fi]'); }
+      inp.value = t2; sa.outerHTML = '<span class="mut xs" style="flex:none">✓ أُضيفت</span>'; warn(); toast('➕ أُضيفت في ' + (KL[k2] || ''));
+    });
     el.addEventListener('click', (e) => {
       const ad = e.target.closest('[data-fxadd]'); if (ad) { const box = ad.closest('.fx'); const r1 = document.createElement('div'); r1.innerHTML = fxRow(box.getAttribute('data-fk'), box.getAttribute('data-fl'), ''); const nr = r1.firstChild; box.insertBefore(nr, ad.parentNode); nr.querySelector('input').focus(); return; }
       const dx = e.target.closest('[data-fxdel]'); if (dx) { const box = dx.closest('.fx'), rows = $$('.fxr', box); if (rows.length > 1) dx.parentNode.remove(); else rows[0].querySelector('input').value = ''; warn(); return; }
@@ -915,6 +954,7 @@
     const hsb = t.closest('[data-hshare]'); if (hsb) { e.stopPropagation(); const nm = hsb.getAttribute('data-hshare'), r = husShareText(nm, hsb.getAttribute('data-hiso'), hsb.getAttribute('data-htime'), MAJ.find((x) => String(x.id) === hsb.getAttribute('data-hmid'))); openText('📤 ' + nm, r.text, !r.found ? 'ليس في دليل الحسينيات — أضف عنوانه وموقعه من البرنامج.' : r.miss.length ? '⚠️ لا ' + r.miss.join(' ولا ') + ' لهذا المكان في الدليل — أضفها من البرنامج لتُرسَل كل مرة.' : 'عدّل النص إن شئت، ثم 💬 واتساب أو 📋 انسخ.'); return; }
     const tab = t.closest('[data-tab]'); if (tab) { go(tab.getAttribute('data-tab')); return; }
     const g = t.closest('[data-go]'); if (g) { e.preventDefault(); go(g.getAttribute('data-go')); return; }
+    if (t.closest('#rotChip')) { rotToggle(); return; }
     if (t.closest('#syncChip')) { if (!SYNC.busy) sync(); return; }
     const sy = t.closest('[data-sync]'); if (sy) { if (sy.getAttribute('data-sync') === 'full') { CFG.txtFull = false; } sync(); return; }
     if (t.closest('.sheet')) return;   // داخل صفحة تفاصيل: تُعالج هناك
@@ -985,6 +1025,7 @@
     try { await dbOpen(); } catch (e) { $('#app').innerHTML = '<div class="wrap"><div class="alert e">هذا المتصفح لا يسمح بالتخزين (وضع التصفح الخفي؟). افتح التطبيق في Chrome العادي.</div></div>'; return; }
     CFG = await kvGet('cfg') || {}; CFG.dev = CFG.dev || uid();
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    rotApply(rotMode(), false);   // 🔄 لا تدوير تلقائي
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // لا يمسحه المتصفح عند امتلاء المساحة
     let rvk = ''; try { rvk = sessionStorage.getItem('offRevoked'); sessionStorage.removeItem('offRevoked'); } catch (e) {}
     if (rvk) { setupScreen('⛔ أُوقف هذا الجهاز من البرنامج، ومُسحت بيانات التطبيق منه. إن كان جهازك فادخل من جديد بكلمة المرور.'); return; }
