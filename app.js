@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.16';
+  const APP_VER = '1.17';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -886,7 +886,7 @@
     // 🧬 اخترت فقرة لها فقرات من الأصل نفسه (العنوان الأصلي أو رابط المحاضرة) ← تظهر تحتها، و«➕ أضفها» يضعها في خانة نوعها
     const MT = LS.meta || {}, kindOf = (t) => { const x = (LS.extras || []).find((y) => (y.lectures || []).indexOf(t) >= 0); return x ? x.key : 'lecture'; };
     const KL = { lecture: '📚 المحاضرة' }; EXTRAS.forEach((e) => { KL[e.key] = e.icon + ' ' + e.label; });
-    const sibsOf = (t) => { const M = MT[t]; if (!M || (!M[9] && !M[10])) return []; return Object.keys(MT).filter((t2) => t2 !== t && ((M[9] && MT[t2][9] === M[9]) || (M[10] && MT[t2][10] === M[10]))); };
+    const sibsOf = (t) => { const M = MT[t]; if (!M || (!M[9] && !M[10] && !M[11])) return []; return Object.keys(MT).filter((t2) => t2 !== t && ((M[9] && MT[t2][9] === M[9]) || (M[10] && MT[t2][10] === M[10]) || (M[11] && MT[t2][11] === M[11]))); };   // [11] 📄 من الملف نفسه
     const inForm = () => $$('[data-fi]', el).map((i) => i.value.trim()).filter(Boolean);
     const sibBox = (inp) => {
       const row = inp.closest('.fxr'), t = inp.value.trim(); let bx = row.nextElementSibling;
@@ -895,7 +895,7 @@
       const S = sibsOf(t); if (!S.length) return;
       const have = inForm();
       bx = document.createElement('div'); bx.className = 'alert i sibbox'; bx.style.margin = '0 0 6px'; bx.setAttribute('data-for', t);
-      bx.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center"><b>🧬 لها ' + S.length + ' فقرة من الأصل نفسه:</b><button type="button" class="btn s o" data-sibx="1" title="إخفاء">✕</button></div>' +
+      bx.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center"><b>🧬 لها ' + S.length + ' فقرة ' + (S.some((x) => MT[t][11] && MT[x][11] === MT[t][11]) ? (S.some((x) => !(MT[t][11] && MT[x][11] === MT[t][11])) ? 'من الأصل أو الملف نفسه' : 'من الملف نفسه') : 'من الأصل نفسه') + ':</b><button type="button" class="btn s o" data-sibx="1" title="إخفاء">✕</button></div>' +
         S.slice(0, 12).map((t2) => '<div class="row" style="align-items:center;gap:6px;margin-top:4px;flex-wrap:nowrap">' + (have.indexOf(t2) >= 0 ? '<span class="mut xs" style="flex:none">✓ في المجلس</span>' : '<button type="button" class="btn s" data-sibadd="' + esc(t2) + '" style="flex:none">➕ أضفها</button>') + '<span class="xs" style="flex:1;min-width:0">' + esc(KL[kindOf(t2)] || '') + ': <b>' + esc(t2) + '</b></span></div>').join('') + (S.length > 12 ? '<div class="mut xs">… و' + (S.length - 12) + '</div>' : '');
       row.insertAdjacentElement('afterend', bx);
       try { bx.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
