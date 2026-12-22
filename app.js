@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.17';
+  const APP_VER = '1.18';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -63,7 +63,12 @@
         if (j.wipe) { try { sessionStorage.setItem('offRevoked', '1'); } catch (e) {} await wipe(); throw new Error('wiped'); }
         CFG.tok = ''; await kvSet('cfg', CFG); setTimeout(() => setupScreen(j.error || 'أُوقف هذا الجهاز من البرنامج.'), 0);
       }
-      if (j && j.auth) { const e = new Error(j.error || 'انتهت الجلسة'); e.auth = true; throw e; }
+      if (j && j.auth) {
+        const e = new Error(j.error || 'انتهت الجلسة'); e.auth = true;
+        // 🔐 الجلسة انتهت ← شاشة الدخول فوراً (بياناتك وما لم يُرسل يبقى على الجهاز)
+        if (body.api !== 'login') { CFG.tok = ''; CFG.authLost = true; await kvSet('cfg', CFG); setTimeout(() => reloginScreen(), 0); }
+        throw e;
+      }
       return j;
     } finally { clearTimeout(tm); }
   };
@@ -151,6 +156,7 @@
   async function sync(opts) {
     opts = opts || {};
     if (SYNC.busy) return;
+    if (CFG.authLost && online()) { reloginScreen(); return; }   // 🔐 انتهت الجلسة ← الدخول أولاً (tok فارغ صالح حين لا كلمة مرور)
     if (!online()) { SYNC.err = '📴 لا إنترنت الآن — ستتم المزامنة حين يعود.'; syncUi(); return; }
     SYNC = { busy: true, msg: 'جارٍ الاتصال…', pct: 3, err: '' }; syncUi();
     try {
@@ -178,7 +184,7 @@
       toast('✅ تمت المزامنة' + (pushed ? ' — رُفع ' + pushed + ' إدخال' : ''));
     } catch (e) {
       SYNC = { busy: false, msg: '', pct: 0, err: (e.auth ? '🔐 ' : '⚠️ ') + (e.name === 'AbortError' ? 'انتهت المهلة — أعد المحاولة.' : e.fetch ? 'البرنامج لم يردّ (Failed to fetch). الأكثر: Google يطلب الموافقة الدورية — افتح البرنامج الأساسي بحسابك ووافق، ثم أعد المزامنة. وإلا جرّب الرابط من «⚙️ الإعدادات».' : (e.message || e)) };
-      if (e.auth) { CFG.tok = ''; await kvSet('cfg', CFG); }
+      if (e.auth) { CFG.tok = ''; CFG.authLost = true; await kvSet('cfg', CFG); }
     }
     syncUi(); render();
   }
@@ -245,10 +251,40 @@
         const p = await api({ api: 'ping' }, 30000); if (!p.ok) throw new Error(p.error || 'البرنامج لم يردّ');
         const l = await api({ api: 'login', name: $('#sName').value.trim(), pw: $('#sPw').value }, 60000);
         if (!l.ok) throw new Error(l.error || 'تعذّر الدخول');
-        CFG.tok = l.tok; CFG.user = l.user; await kvSet('cfg', CFG);
+        CFG.tok = l.tok; CFG.user = l.user; CFG.authLost = false; await kvSet('cfg', CFG);
         if (!CFG.pin) pinScreen('set', () => { boot(true); }); else boot(true);
       } catch (e) { setupScreen(e.fetch ? fetchHelp() : (e.message || String(e)), !!e.fetch); }
     };
+  }
+  // 🔐 إعادة الدخول بعد انتهاء الجلسة: طبقة فوق كل شيء (نموذج مفتوح يبقى كما هو تحتها)،
+  //    الاسم مملوء، والبيانات وطابور ما لم يُرسل باقية
+  let RELOGIN = false;
+  function reloginScreen(err) {
+    let el = document.getElementById('relogin');
+    if (el && !err) return;
+    if (!el) { el = document.createElement('div'); el.id = 'relogin'; el.className = 'sheet'; el.style.zIndex = '90'; document.body.appendChild(el); }
+    RELOGIN = true;
+    const nm = (CFG.user && CFG.user.name) || '', q = (OPS || []).length;
+    el.innerHTML = '<div class="top"><h1>🔐 ادخل من جديد</h1></div><div class="wrap" style="max-width:560px">' +
+      '<div class="card"><div class="b">انتهت جلستك في البرنامج</div><div class="mut sm">ادخل بنفس اسمك وكلمة مرورك في البرنامج (فارغ = المدير). بيانات التطبيق على هذا الجهاز باقية' + (q ? '، و' + q + ' تعديل لم يُرسل بعد يُرسل بعد الدخول' : '') + '، وما كنت تكتبه يبقى كما هو.</div>' +
+      '<label class="lbl">الاسم</label><input class="in" id="rName" autocomplete="username" value="' + esc(nm) + '"><label class="lbl">كلمة المرور</label><input class="in" id="rPw" type="password" autocomplete="current-password"></div>' +
+      (err ? '<div class="alert e">' + esc(err) + '</div>' : '') +
+      '<button class="btn" id="rGo" style="width:100%">🔐 ادخل وزامِن</button><button class="btn o" id="rLater" style="width:100%;margin-top:8px">لاحقاً — تابع بلا اتصال</button></div>';
+    const close = () => { RELOGIN = false; const x = document.getElementById('relogin'); if (x) x.remove(); };
+    const go2 = async () => {
+      const b = $('#rGo'); b.disabled = true; b.textContent = '⏳ دخول…';
+      try {
+        if (!online()) throw new Error('📴 لا إنترنت الآن — اتصل ثم ادخل.');
+        const l = await api({ api: 'login', name: $('#rName').value.trim(), pw: $('#rPw').value }, 60000);
+        if (!l.ok) throw new Error(l.error || 'تعذّر الدخول');
+        CFG.tok = l.tok; CFG.user = l.user; CFG.authLost = false; await kvSet('cfg', CFG);
+        close(); toast('✅ دخلت — أزامن الآن…'); SYNC.err = ''; syncUi(); sync();
+      } catch (e) { reloginScreen(e.fetch ? 'البرنامج لم يردّ — تأكد من الاتصال ثم أعد المحاولة.' : (e.message || String(e))); }
+    };
+    $('#rGo').onclick = go2;
+    $('#rPw').onkeydown = (e) => { if (e.key === 'Enter') go2(); };
+    $('#rLater').onclick = () => { close(); SYNC.err = '🔐 انتهت الجلسة — اضغط 🔄 لتدخل من جديد'; syncUi(); };
+    setTimeout(() => { try { (nm ? $('#rPw') : $('#rName')).focus(); } catch (e) {} }, 50);
   }
   const defaultDevName = () => /Android/i.test(navigator.userAgent) ? 'جوال أندرويد' : /iPhone|iPad/i.test(navigator.userAgent) ? 'آيفون' : /Windows/i.test(navigator.userAgent) ? 'كمبيوتر ويندوز' : 'جهاز';
 
@@ -740,7 +776,7 @@
     el._close = () => { el.remove(); if (onBack) onBack(); };
     return el;
   }
-  window.addEventListener('popstate', () => { const s = $$('.sheet').pop(); if (s) s._close(); });
+  window.addEventListener('popstate', () => { const s = $$('.sheet').filter((x) => x.id !== 'relogin').pop(); if (s) s._close(); });
   async function openLec(row, opt) {
     const l = LEC.find((x) => x.row === +row); if (!l) return null;
     const R = readsOf(l.title);
@@ -1027,7 +1063,9 @@
     window.onkeydown = null; $('#app').onclick = null;
     SNAP = await kvGet('snap') || null; OPS = await opsAll(); buildData();
     UNLOCKED = true; render(); restoreLec().catch(() => {});
-    if (online() && (fresh || !CFG.lastSync || Date.now() - CFG.lastSync > 6 * 3600000)) sync();
+    // بلا جلسة («لاحقاً»): لا مزامنة تلقائية — زر 🔄 يفتح الدخول
+    if (!CFG.authLost && online() && (fresh || !CFG.lastSync || Date.now() - CFG.lastSync > 6 * 3600000)) sync();
+    else if (CFG.authLost) { SYNC.err = '🔐 انتهت الجلسة — اضغط 🔄 لتدخل من جديد'; syncUi(); }
   }
   (async function start() {
     try { await dbOpen(); } catch (e) { $('#app').innerHTML = '<div class="wrap"><div class="alert e">هذا المتصفح لا يسمح بالتخزين (وضع التصفح الخفي؟). افتح التطبيق في Chrome العادي.</div></div>'; return; }
@@ -1039,7 +1077,8 @@
     if (rvk) { setupScreen('⛔ أُوقف هذا الجهاز من البرنامج، ومُسحت بيانات التطبيق منه. إن كان جهازك فادخل من جديد بكلمة المرور.'); return; }
     if (!CFG.exec || !CFG.tok && CFG.tok !== '' || CFG.tok == null) { setupScreen(); return; }
     if (!CFG.pin) { pinScreen('set', () => boot(true)); return; }
-    pinScreen('enter', () => boot(false));
+    // 🔐 انتهت الجلسة سابقاً ← بعد الرمز تفتح شاشة الدخول مباشرة
+    pinScreen('enter', () => { boot(false); if (CFG.authLost) reloginScreen(); });
   })();
   window.__offApp = { get CFG() { return CFG; }, get MAJ() { return MAJ; }, get LEC() { return LEC; }, get OPS() { return OPS; }, sync, go, openLec, lock: () => { UNLOCKED = false; lockNow(); } };
 })();
