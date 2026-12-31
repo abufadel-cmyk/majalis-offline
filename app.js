@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.18';
+  const APP_VER = '1.19';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -41,7 +41,7 @@
   const opsAll = () => new Promise((res, rej) => { const out = []; const t = DB.transaction('ops', 'readonly'); const c = t.objectStore('ops').openCursor(); c.onsuccess = () => { const x = c.result; if (x) { out.push(x.value); x.continue(); } }; t.oncomplete = () => res(out.sort((a, b) => a.at - b.at)); t.onerror = () => rej(t.error); });
   const opPut = (o) => tx('ops', 'readwrite', (s) => s.put(o, o.id));
   const opDel = (id) => tx('ops', 'readwrite', (s) => s.delete(id));
-  const txtPutMany = (rows) => tx('txt', 'readwrite', (s) => { rows.forEach((r) => s.put({ id: r[0], part: r[1], text: r[2], mod: r[3], src: r[4] }, r[0] + '|' + r[1])); });
+  const txtPutMany = (rows) => tx('txt', 'readwrite', (s) => { rows.forEach((r) => s.put({ id: r[0], part: r[1], text: r[2], mod: r[3], src: r[4], fmt: r[5] || '' }, r[0] + '|' + r[1])); });
   const txtKeys = () => tx('txt', 'readonly', (s) => s.getAllKeys());
   const txtDel = (keys) => tx('txt', 'readwrite', (s) => { keys.forEach((k) => s.delete(k)); });
   const txtOf = (id) => new Promise((res, rej) => { const out = []; const t = DB.transaction('txt', 'readonly'); const c = t.objectStore('txt').openCursor(IDBKeyRange.bound(id + '|', id + '|￿')); c.onsuccess = () => { const x = c.result; if (x) { out.push(x.value); x.continue(); } }; t.oncomplete = () => res(out); t.onerror = () => rej(t.error); });
@@ -806,8 +806,9 @@
     if (!l.fileId) { tb.textContent = 'لا ملف مرتبط بهذه الفقرة.'; return el; }
     const parts = (await txtOf(l.fileId)).sort((a, b) => String(a.part).localeCompare(String(b.part), 'en', { numeric: true }));
     if (!parts.length) { tb.innerHTML = 'النص غير محفوظ على الجهاز بعد (يُنزَّل مع المزامنة إن كان مفهرساً في البرنامج).'; return el; }
-    tb.className = 'txt'; tb.innerHTML = parts.map((p) => txtHtml(p.text)).join('\n'); rdApply(tb);
-    const hint = document.createElement('div'); hint.className = 'mut xs'; hint.textContent = 'النص من «فهرس المتن» (بلا تشكيل). للنسخة الأصلية افتح الملف.'; tb.parentNode.insertBefore(hint, tb);
+    const hasF = parts.some((p) => p.fmt);   // 📖 نص القراءة المنسّق (أرقام، عريض، مسطّر، فقرات) — وإلا النص الخام
+    tb.className = 'txt' + (hasF ? ' fmt' : ''); tb.innerHTML = hasF ? fmtHtml(parts.map((p) => p.fmt || '').join('\n')) : parts.map((p) => txtHtml(p.text)).join('\n'); rdApply(tb);
+    const hint = document.createElement('div'); hint.className = 'mut xs'; hint.textContent = hasF ? 'النص من الملف بتنسيقه (الأرقام والعريض والمسطّر). للنسخة الأصلية افتح الملف.' : 'النص من «فهرس المتن» (بلا تنسيق). للنسخة الأصلية افتح الملف — والتنسيق يصل بعد أن يقرأه البرنامج من جديد.'; tb.parentNode.insertBefore(hint, tb);
     if (opt && opt.y) el.scrollTop = opt.y;
     return el;
   }
@@ -819,6 +820,31 @@
       if (cs.length < 2) return esc(cs.join(''));
       return '<span class="trow" style="grid-template-columns:repeat(' + cs.length + ',minmax(0,1fr))">' + cs.map((c) => '<span class="tc">' + (esc(c) || '&nbsp;') + '</span>').join('') + '</span>';
     }).reduce((o, h, i, A) => o + h + (i < A.length - 1 && h.indexOf('<span class="trow"') !== 0 ? '\n' : ''), '');   // بعد صف الجدول لا سطر فارغ
+  }
+  // 📖 النص المنسّق: كل سطر فقرة · \u2028 سطر داخلها · \uE001 عريض · \uE002 مسطّر (تبديل) · \uE003 أول السطر = عنوان · \t خلايا صف
+  function fmtInline(s, st) {   // st = {b, u} تستمر عبر الأسطر — كل سطر يُغلق ما فتحه ويعيد فتحه في التالي
+    let o = (st.b ? '<b>' : '') + (st.u ? '<u>' : '');
+    String(s).split(/([\uE001\uE002])/).forEach((p) => {
+      if (p === '\uE001') { if (st.u) o += '</u>'; o += st.b ? '</b>' : '<b>'; st.b = !st.b; if (st.u) o += '<u>'; }
+      else if (p === '\uE002') { o += st.u ? '</u>' : '<u>'; st.u = !st.u; }
+      else o += esc(p).replace(/\u2028/g, '<br>');
+    });
+    return o + (st.u ? '</u>' : '') + (st.b ? '</b>' : '');
+  }
+  function fmtHtml(t) {
+    const st = { b: false, u: false };
+    return String(t || '').split('\n').map((ln) => {
+      if (!ln.replace(/[\s\uE001\uE002\uE003]/g, '')) { st.b = st.u = false; return '<div class="fsp"></div>'; }
+      if (ln.indexOf('\t') >= 0) {
+        const cs = ln.split('\t').map((c) => c.trim()).filter((c, i, a) => c || (i > 0 && i < a.length - 1));
+        if (cs.length >= 2) { const h = '<div class="trow" style="grid-template-columns:repeat(' + cs.length + ',minmax(0,1fr))">' + cs.map((c) => '<span class="tc">' + (fmtInline(c, st) || '&nbsp;') + '</span>').join('') + '</div>'; st.b = st.u = false; return h; }
+        ln = cs.join(' ');
+      }
+      const hd = ln.charAt(0) === '\uE003'; if (hd) ln = ln.slice(1);
+      const m = /^((?:[\uE001\uE002]*)(?:[0-9٠-٩]+|[a-zA-Z]{1,4}|[أ-ي]{1,2}|هـ)[.\-)–]|•)\s/.exec(ln);   // رقم الفقرة يُبرز
+      let body = fmtInline(ln, st);
+      return '<div class="fp' + (hd ? ' fh' : '') + (m ? ' fl' : '') + '">' + body + '</div>';
+    }).join('');
   }
   // 📖 القارئ: حجم الخط والخلفية (محفوظان) وآخر ما فتحت (آخر 10 بموضع القراءة)
   function rdGet() { try { return JSON.parse(localStorage.getItem('offReader') || '{}') || {}; } catch (e) { return {}; } }
