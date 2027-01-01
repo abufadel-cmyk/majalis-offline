@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  const APP_VER = '1.19';
+  const APP_VER = '1.20';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -672,7 +672,7 @@
     live();
     $('#ivGo', el).onclick = live;
     $('#ivCp', el).onclick = () => copyText($('#ivT', el).value);
-    $('#ivWa', el).onclick = () => { const to = contacts.length > 1 ? $('#ivWho', el).value : (contacts[0] || {}).wa || ''; window.open('https://wa.me/' + String(to).replace(/\D/g, '') + '?text=' + encodeURIComponent($('#ivT', el).value), '_blank'); };
+    $('#ivWa', el).onclick = () => { const to = contacts.length > 1 ? $('#ivWho', el).value : (contacts[0] || {}).wa || ''; waGo(String(to).replace(/\D/g, ''), $('#ivT', el).value); };
     const sh = $('#ivSh', el); if (sh) sh.onclick = () => navigator.share({ text: $('#ivT', el).value }).catch(() => {});
   }
   // 📤 نص للنسخ والإرسال (رسالة الأعمال)
@@ -680,7 +680,7 @@
     const el = sheet(esc(title), '<div class="card">' + (note ? '<div class="mut xs">' + esc(note) + '</div>' : '') + '<textarea class="in" id="txT" style="min-height:340px;margin-top:6px">' + esc(text || '') + '</textarea><div class="row" style="margin-top:6px"><button class="btn" id="txCp">📋 انسخ</button><button class="btn o" id="txWa">💬 واتساب</button>' + (navigator.share ? '<button class="btn o" id="txSh">↗ مشاركة</button>' : '') + '</div></div>');
     if (!text) $('#txT', el).value = 'لا رسالة محفوظة — زامن وأنت على الإنترنت.';
     $('#txCp', el).onclick = () => copyText($('#txT', el).value);
-    $('#txWa', el).onclick = () => window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(String($('#txT', el).value).normalize('NFC')), '_blank');   // (wa.me يفسد الرموز في بعض الأجهزة)
+    $('#txWa', el).onclick = () => waGo('', $('#txT', el).value);   // (wa.me يفسد الرموز في بعض الأجهزة)
     const sh = $('#txSh', el); if (sh) sh.onclick = () => navigator.share({ text: $('#txT', el).value }).catch(() => {});
   }
   // ✔️ عمل بمفتاحه في يوم/ليلة (من اللقطة)
@@ -820,6 +820,15 @@
       if (cs.length < 2) return esc(cs.join(''));
       return '<span class="trow" style="grid-template-columns:repeat(' + cs.length + ',minmax(0,1fr))">' + cs.map((c) => '<span class="tc">' + (esc(c) || '&nbsp;') + '</span>').join('') + '</span>';
     }).reduce((o, h, i, A) => o + h + (i < A.length - 1 && h.indexOf('<span class="trow"') !== 0 ? '\n' : ''), '');   // بعد صف الجدول لا سطر فارغ
+  }
+  // 💬 واتساب: تطبيق واتساب مباشرة (whatsapp://) — بعض الشبكات والمتصفحات (مثل سامسونج) تقطع الاتصال بـapi.whatsapp.com
+  //    إن لم يُفتح التطبيق خلال ثانيتين ← الرابط العادي
+  function waGo(phone, text) {
+    const q = (phone ? 'phone=' + phone + '&' : '') + 'text=' + encodeURIComponent(String(text || '').normalize('NFC'));
+    let gone = false; const onH = () => { if (document.hidden) gone = true; };
+    document.addEventListener('visibilitychange', onH);
+    location.href = 'whatsapp://send?' + q;
+    setTimeout(() => { document.removeEventListener('visibilitychange', onH); if (!gone && !document.hidden) window.open('https://api.whatsapp.com/send?' + q, '_blank'); }, 2000);
   }
   // 📖 النص المنسّق: كل سطر فقرة · \u2028 سطر داخلها · \uE001 عريض · \uE002 مسطّر (تبديل) · \uE003 أول السطر = عنوان · \t خلايا صف
   function fmtInline(s, st) {   // st = {b, u} تستمر عبر الأسطر — كل سطر يُغلق ما فتحه ويعيد فتحه في التالي
